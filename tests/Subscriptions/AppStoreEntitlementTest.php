@@ -226,6 +226,30 @@ final class AppStoreEntitlementTest extends SubscriptionsTestCase
         self::assertFalse($account->fresh()->isSubscriptionActive());
     }
 
+    public function test_a_revoke_for_a_subscription_that_already_ended_keeps_its_dates(): void
+    {
+        $this->fakeAppleValidator();
+        $account = $this->account();
+        $endedAt = now()->subDays(60)->startOfSecond();
+
+        // Authoritative, so the row takes the past expiry; then the entitlement is put where the store had it.
+        $account->applyAppStoreTransaction(StoreFixtures::transaction($endedAt), 'webhook');
+        $account->forceFill(['subscription_end' => $endedAt])->save();
+        $account->newQuery()->whereKey($account->id)->update(['updated_at' => now()->subDays(60)]);
+        $changes = TestAccount::$changed[$account->id] ?? 0;
+
+        // EXPIRED when billing retry gives up, two months after the last paid period.
+        $account->fresh()->revokeAppStoreSubscription(StoreFixtures::APPLE_ORIGINAL_ID);
+
+        $row = $this->rows($account)[0];
+        self::assertTrue($row->expires_at->equalTo($endedAt), 'the row keeps the store expiry');
+        self::assertSame('webhook', $row->last_checked_by);
+        self::assertTrue($row->last_checked_at->isAfter(now()->subMinute()), 'but the check is stamped');
+        self::assertTrue($account->fresh()->subscription_end->equalTo($endedAt), 'the entitlement end is not moved forward');
+        self::assertTrue($account->fresh()->updated_at->isBefore(now()->subDays(59)), 'and it is not activity');
+        self::assertSame($changes, TestAccount::$changed[$account->id] ?? 0);
+    }
+
     public function test_mark_expired_runs_the_change_hook(): void
     {
         $account = $this->account(['subscription_end' => now()->addDays(3)]);

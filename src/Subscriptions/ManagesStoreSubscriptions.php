@@ -680,21 +680,39 @@ trait ManagesStoreSubscriptions
      * account's entitlement from whatever rows are left: an account can hold
      * one row per store, and an active subscription on the other store must
      * survive this one's refund.
+     *
+     * An expiry that has already passed is left where it is, on the row and
+     * on the account. The App Store sends EXPIRED again when billing retry
+     * gives up, up to 60 days after the subscription ended: stamping that
+     * with now() would move the end date forward, put the row back in the
+     * worker's window for one more store call, and count as activity for the
+     * retention sweep.
      */
     private function revokeSubscriptionRow(string $originalTransactionId, string $source): void
     {
         $this->withSubscriptionLock(function () use ($originalTransactionId, $source): void {
+            $now = now();
+
             $this->subscriptions()
                 ->where('store_subscription_id', $originalTransactionId)
                 ->update([
-                    'expires_at' => now(),
-                    'last_checked_at' => now(),
+                    'last_checked_at' => $now,
                     'last_checked_by' => $source,
                 ]);
+
+            $this->subscriptions()
+                ->where('store_subscription_id', $originalTransactionId)
+                ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', $now))
+                ->update(['expires_at' => $now]);
 
             $latest = $this->latestSubscriptionEndFromRows();
 
             if ($latest === null || ! $latest->isFuture()) {
+                // Already over: nothing ends now, so the date stays.
+                if ($this->subscription_end !== null && ! $this->subscription_end->isFuture()) {
+                    return;
+                }
+
                 $this->markSubscriptionExpired();
 
                 return;
