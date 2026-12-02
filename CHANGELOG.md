@@ -10,6 +10,14 @@ is attributed it is to the pull request or commit that made it.
 
 ## [Unreleased]
 
+### Fixed
+- A revoke for a subscription that already ended leaves its dates where they are (#44). The App
+  Store sends `EXPIRED` again when billing retry gives up, up to 60 days after the last paid
+  period; `revokeSubscriptionRow` stamped the row's `expires_at` and the account's
+  `subscription_end` with `now()`, which moved the end date forward, put the row back in the
+  verify worker's window for one more store call, and counted as activity for a retention sweep
+  keyed on `updated_at`. A subscription that is still running ends at once, as before.
+
 ### Removed
 - **Breaking:** the client-credential dedupe window in `SubscriptionRecorder::record()` and the
   `subscriptions.dedupe_ttl` config key (`APPSTORE_SUBSCRIPTIONS_DEDUPE_TTL`). It existed for a
