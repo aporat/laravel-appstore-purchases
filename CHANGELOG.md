@@ -10,6 +10,13 @@ is attributed it is to the pull request or commit that made it.
 
 ## [Unreleased]
 
+### Changed
+- `AppStoreLookup::subscriptionStatuses` logs a transaction id Apple does not know (error codes
+  4040010 and 4040005) at info, as `App Store has no subscription for the transaction id`, with
+  the environment and the error code. It was `Failed to fetch subscription statuses` at error on
+  every re-check of such a row by the verify worker. Auth, rate limit, 5xx and network failures,
+  and the retryable 4040006, are still errors.
+
 ### Fixed
 - A revoke for a subscription that already ended leaves its dates where they are (#44). The App
   Store sends `EXPIRED` again when billing retry gives up, up to 60 days after the last paid

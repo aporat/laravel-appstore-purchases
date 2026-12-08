@@ -7,10 +7,12 @@ namespace Aporat\AppStorePurchases\Subscriptions;
 use Aporat\AppStorePurchases\Facades\AppStorePurchases;
 use Exception;
 use InvalidArgumentException;
+use ReceiptValidator\AppleAppStore\APIError;
 use ReceiptValidator\AppleAppStore\LastTransactionItem;
 use ReceiptValidator\AppleAppStore\Transaction;
 use ReceiptValidator\AppleAppStore\Validator as AppleAppStoreValidator;
 use ReceiptValidator\Environment;
+use ReceiptValidator\Exceptions\ValidationException;
 
 /**
  * App Store Server API look-ups and StoreKit 2 signed-transaction verification,
@@ -44,13 +46,38 @@ final class AppStoreLookup
         try {
             return $validator->getAllSubscriptionStatuses($transactionId)->getAllLastTransactions();
         } catch (Exception $e) {
-            SubscriptionLog::error('Failed to fetch subscription statuses', [
+            $context = [
                 'app_name' => $appName,
                 'transaction_id' => $transactionId,
-            ], $e);
+            ];
+
+            // The id is client input (the app's purchase post, or a stored row
+            // the worker re-checks), so Apple not knowing it is an answer, not
+            // a failure. Auth, rate limits, 5xx and the network stay errors.
+            if (self::isUnknownTransaction($e)) {
+                SubscriptionLog::info('App Store has no subscription for the transaction id', $context + [
+                    'environment' => $environment,
+                    'error_code' => $e->getCode(),
+                ]);
+            } else {
+                SubscriptionLog::error('Failed to fetch subscription statuses', $context, $e);
+            }
 
             return [];
         }
+    }
+
+    /**
+     * Whether Apple answered that it holds no such transaction for this app
+     * in this environment. The retryable variant (4040006) is not one: that
+     * is Apple asking to be called again.
+     */
+    private static function isUnknownTransaction(Exception $e): bool
+    {
+        return $e instanceof ValidationException && in_array(APIError::tryFrom((int) $e->getCode()), [
+            APIError::TRANSACTION_ID_NOT_FOUND,
+            APIError::ORIGINAL_TRANSACTION_ID_NOT_FOUND,
+        ], true);
     }
 
     /**

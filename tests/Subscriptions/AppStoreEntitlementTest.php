@@ -7,7 +7,9 @@ namespace Aporat\AppStorePurchases\Tests\Subscriptions;
 use Aporat\AppStorePurchases\Subscriptions\StoreSubscription;
 use Aporat\AppStorePurchases\Tests\Subscriptions\Fixtures\StoreFixtures;
 use Aporat\AppStorePurchases\Tests\Subscriptions\Fixtures\TestAccount;
+use Illuminate\Support\Facades\Log;
 use Mockery;
+use ReceiptValidator\Exceptions\ValidationException;
 
 /**
  * The App Store write path: one row per store, a client credential only
@@ -203,6 +205,43 @@ final class AppStoreEntitlementTest extends SubscriptionsTestCase
         $validator->shouldNotReceive('getAllSubscriptionStatuses');
 
         self::assertNull($this->account()->verifyAppStoreSubscription('../admin', 'Production'));
+    }
+
+    public function test_a_transaction_apple_does_not_know_is_logged_as_info_not_as_a_failure(): void
+    {
+        $validator = $this->fakeAppleValidator();
+        $validator->shouldReceive('getAllSubscriptionStatuses')->once()->andThrow(
+            new ValidationException('App Store API error [4040010]: The transaction identifier wasn’t found.', 4040010),
+        );
+
+        Log::spy()->shouldReceive('channel')->andReturnSelf();
+
+        self::assertNull($this->account()->verifyAppStoreSubscription('2000000000000042', 'Production'));
+
+        Log::shouldHaveReceived('info')->once()->with('App Store has no subscription for the transaction id', [
+            'app_name' => 'apple',
+            'transaction_id' => '2000000000000042',
+            'environment' => 'Production',
+            'error_code' => 4040010,
+        ]);
+        Log::shouldNotHaveReceived('error');
+    }
+
+    public function test_a_failed_app_store_lookup_is_still_logged_as_an_error(): void
+    {
+        $validator = $this->fakeAppleValidator();
+        $validator->shouldReceive('getAllSubscriptionStatuses')->once()->andThrow(
+            new ValidationException('App Store API error [4040006]: The original transaction identifier wasn’t found (retryable).', 4040006),
+        );
+
+        Log::spy()->shouldReceive('channel')->andReturnSelf();
+
+        self::assertNull($this->account()->verifyAppStoreSubscription('2000000000000042', 'Production'));
+
+        Log::shouldHaveReceived('error')->once()->withArgs(
+            fn (string $message): bool => $message === 'Failed to fetch subscription statuses',
+        );
+        Log::shouldNotHaveReceived('info');
     }
 
     public function test_a_revoke_expires_the_row_and_falls_back_to_the_other_store(): void
