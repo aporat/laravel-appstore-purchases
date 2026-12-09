@@ -11,6 +11,10 @@ is attributed it is to the pull request or commit that made it.
 ## [Unreleased]
 
 ### Changed
+- Allows `phpseclib/phpseclib` `^4.0.1` beside `^3.0.36`, and requires `google/auth` `^1.56`, the
+  first release whose RS256 verification (Google Play RTDN pushes) works with phpseclib 4
+  (googleapis/google-cloud-php#9914). The `^3.0.36` pin was there only because older `google/auth`
+  rejected every push under phpseclib 4.
 - `AppStoreLookup::subscriptionStatuses` logs a transaction id Apple does not know (error codes
   4040010 and 4040005) at info, as `App Store has no subscription for the transaction id`, with
   the environment and the error code. It was `Failed to fetch subscription statuses` at error on
