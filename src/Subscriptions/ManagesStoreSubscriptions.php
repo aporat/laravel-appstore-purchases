@@ -303,17 +303,23 @@ trait ManagesStoreSubscriptions
             return false;
         }
 
-        SubscriptionLog::warning($this->sharesSubscriptionAcrossAccounts()
-            ? 'App Store: client posted a transaction labelled with another account\'s token; recorded on both (shared subscription).'
-            : 'App Store: client posted a transaction labelled with another account\'s token; not recorded.', [
-                'app_name' => $this->appStoreAppName(),
-                'account_id' => $this->getKey(),
-                'holder_account_id' => $holder->getKey(),
-                'transaction_id' => $transaction->getTransactionId(),
-                'store_subscription_id' => $transaction->getOriginalTransactionId(),
-                'environment' => $transaction->getEnvironment()->value,
-                'app_account_token' => $transaction->getAppAccountToken(),
-            ]);
+        $context = [
+            'app_name' => $this->appStoreAppName(),
+            'account_id' => $this->getKey(),
+            'holder_account_id' => $holder->getKey(),
+            'transaction_id' => $transaction->getTransactionId(),
+            'store_subscription_id' => $transaction->getOriginalTransactionId(),
+            'environment' => $transaction->getEnvironment()->value,
+            'app_account_token' => $transaction->getAppAccountToken(),
+        ];
+
+        // A shared purchase is the app working as designed, and its clients
+        // re-post it on every launch; a refusal is worth a look.
+        if ($this->sharesSubscriptionAcrossAccounts()) {
+            SubscriptionLog::info('App Store: client posted a transaction labelled with another account\'s token; recorded on this account too (shared subscription).', $context);
+        } else {
+            SubscriptionLog::warning('App Store: client posted a transaction labelled with another account\'s token; not recorded.', $context);
+        }
 
         return true;
     }
@@ -485,17 +491,23 @@ trait ManagesStoreSubscriptions
             return false;
         }
 
-        SubscriptionLog::warning($this->sharesSubscriptionAcrossAccounts()
-            ? 'Play: client posted a purchase labelled with another account\'s token; recorded on both (shared subscription).'
-            : 'Play: client posted a purchase labelled with another account\'s token; not recorded.', [
-                'app_name' => $this->playAppName(),
-                'account_id' => $this->getKey(),
-                'holder_account_id' => $holder->getKey(),
-                'store_subscription_id' => $purchaseToken,
-                'store_transaction_id' => $purchase['order_id'],
-                'environment' => $purchase['environment'],
-                'obfuscated_account_id' => $purchase['obfuscated_account_id'],
-            ]);
+        $context = [
+            'app_name' => $this->playAppName(),
+            'account_id' => $this->getKey(),
+            'holder_account_id' => $holder->getKey(),
+            'store_subscription_id' => $purchaseToken,
+            'store_transaction_id' => $purchase['order_id'],
+            'environment' => $purchase['environment'],
+            'obfuscated_account_id' => $purchase['obfuscated_account_id'],
+        ];
+
+        // A shared purchase is the app working as designed, and its clients
+        // re-post it on every launch; a refusal is worth a look.
+        if ($this->sharesSubscriptionAcrossAccounts()) {
+            SubscriptionLog::info('Play: client posted a purchase labelled with another account\'s token; recorded on this account too (shared subscription).', $context);
+        } else {
+            SubscriptionLog::warning('Play: client posted a purchase labelled with another account\'s token; not recorded.', $context);
+        }
 
         return true;
     }
